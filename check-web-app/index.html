@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>My Routines</title>
+<style>
+  :root {
+    --bg: #f5f6fa; --card: #fff; --text: #1f2937; --muted: #6b7280;
+    --accent: #4f46e5; --accent-soft: #eef2ff; --green: #16a34a; --red: #dc2626; --border: #e5e7eb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, "Segoe UI", sans-serif; line-height: 1.4; }
+  #app { max-width: 560px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { margin: 0 0 4px; font-size: 1.7rem; }
+  h2 { margin: 0; font-size: 1.15rem; }
+  .muted { color: var(--muted); }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  .routine { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .routine .info { min-width: 0; }
+  .routine .meta { font-size: .88rem; color: var(--muted); }
+  .actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+  button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid transparent; padding: 10px 16px; }
+  .primary { background: var(--accent); color: #fff; font-weight: 600; }
+  .start { background: var(--green); color: #fff; font-weight: 600; }
+  .ghost { background: transparent; border-color: var(--border); color: var(--text); }
+  .danger { color: var(--red); }
+  .small { padding: 7px 12px; font-size: .9rem; }
+  .big { padding: 16px 22px; font-size: 1.1rem; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+
+  input[type=text], input[type=number] { font: inherit; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--text); min-width: 0; }
+  label.block { display: block; font-weight: 600; margin: 0 0 6px; }
+  .name-input { width: 100%; font-size: 1.1rem; }
+
+  .step-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .step-row .num { width: 1.4rem; text-align: center; color: var(--muted); }
+  .step-row .text { flex: 1; }
+  .step-row .mins { width: 5rem; }
+  .step-row button { padding: 8px 10px; }
+
+  .empty { text-align: center; padding: 36px 12px; color: var(--muted); }
+  .error { color: var(--red); margin: 8px 0 0; min-height: 1.2em; }
+
+  /* running a routine */
+  .run-step { text-align: center; padding: 28px 16px; }
+  .run-step .count { color: var(--muted); font-size: .95rem; }
+  .run-step .what { font-size: 1.8rem; font-weight: 700; margin: 10px 0; overflow-wrap: anywhere; }
+  #timer { font-size: 3.4rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: 8px 0; }
+  #timer.up { color: var(--red); }
+  .bar { height: 8px; background: var(--border); border-radius: 99px; overflow: hidden; margin: 14px 0 20px; }
+  .bar div { height: 100%; background: var(--green); transition: width .3s; }
+  .run-buttons { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+  ol.overview { list-style: none; padding: 0; margin: 0; }
+  ol.overview li { padding: 8px 4px; border-bottom: 1px solid var(--border); color: var(--muted); display: flex; gap: 10px; }
+  ol.overview li:last-child { border-bottom: none; }
+  ol.overview li.done { text-decoration: line-through; }
+  ol.overview li.current { color: var(--text); font-weight: 700; }
+  .celebrate { font-size: 3rem; text-align: center; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+"use strict";
+
+/* ---------- data ---------- */
+const KEY = "my-routines-v1";
+const uid = () => Math.random().toString(36).slice(2, 9);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  // first launch: a couple of examples so you can see how it works
+  return [
+    { id: uid(), name: "Quick workout", steps: [
+      { text: "Warm up – jumping jacks", minutes: 2 },
+      { text: "Push-ups", minutes: 3 },
+      { text: "Squats", minutes: 3 },
+      { text: "Plank", minutes: 1 },
+      { text: "Stretch", minutes: 3 },
+    ] },
+    { id: uid(), name: "Study session", steps: [
+      { text: "Clear your desk and silence your phone", minutes: 0 },
+      { text: "Focus: study", minutes: 25 },
+      { text: "Break – stand up and stretch", minutes: 5 },
+      { text: "Focus: review notes", minutes: 15 },
+    ] },
+  ];
+}
+let routines = load();
+const save = () => localStorage.setItem(KEY, JSON.stringify(routines));
+
+const totalMinutes = (r) => r.steps.reduce((n, s) => n + (Number(s.minutes) || 0), 0);
+const describe = (r) =>
+  `${r.steps.length} step${r.steps.length === 1 ? "" : "s"}` + (totalMinutes(r) ? ` · ${totalMinutes(r)} min` : "");
+
+/* ---------- screens ---------- */
+const app = document.getElementById("app");
+let edit = null; // { id|null, name, steps:[{text,minutes}], error }
+let run = null;  // { routine, i, remaining, running, last, timer }
+
+/* Home: list of routines */
+function showHome() {
+  stopTimer();
+  edit = run = null;
+  app.innerHTML = `
+    <div class="top">
+      <div><h1>My Routines</h1><div class="muted">Pick one and press Start.</div></div>
+      <button class="primary" id="new">+ New routine</button>
+    </div>
+    ${
+      routines.length
+        ? routines.map((r) => `
+          <div class="card routine">
+            <div class="info">
+              <h2>${esc(r.name)}</h2>
+              <div class="meta">${describe(r)}</div>
+            </div>
+            <div class="actions">
+              <button class="start" data-start="${r.id}">▶ Start</button>
+              <button class="ghost small" data-edit="${r.id}">Edit</button>
+            </div>
+          </div>`).join("")
+        : `<div class="empty">No routines yet.<br>Press “New routine” to write your first one.</div>`
+    }`;
+  document.getElementById("new").onclick = () => showEdit(null);
+  app.querySelectorAll("[data-start]").forEach((b) => (b.onclick = () => startRun(b.dataset.start)));
+  app.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => showEdit(b.dataset.edit)));
+}
+
+/* Editor: write a routine and what's inside it */
+function showEdit(id) {
+  const r = id && routines.find((x) => x.id === id);
+  edit = r
+    ? { id: r.id, name: r.name, steps: r.steps.map((s) => ({ ...s })), error: "" }
+    : { id: null, name: "", steps: [{ text: "", minutes: "" }], error: "" };
+  drawEdit();
+  document.getElementById("name").focus();
+}
+
+function drawEdit(focusLast) {
+  app.innerHTML = `
+    <div class="top"><h1>${edit.id ? "Edit routine" : "New routine"}</h1></div>
+    <div class="card">
+      <label class="block" for="name">Routine name</label>
+      <input id="name" class="name-input" type="text" placeholder="e.g. Morning workout" value="${esc(edit.name)}" autocomplete="off" />
+    </div>
+    <div class="card">
+      <label class="block">What's in it?</label>
+      <div class="muted" style="margin-bottom:10px;font-size:.9rem">One step per line. Minutes are optional – add them to get a countdown timer.</div>
+      <div id="steps">
+        ${edit.steps.map((s, i) => `
+          <div class="step-row">
+            <span class="num">${i + 1}</span>
+            <input class="text" type="text" data-i="${i}" data-f="text" placeholder="e.g. 20 push-ups" value="${esc(s.text)}" autocomplete="off" />
+            <input class="mins" type="number" min="0" step="1" data-i="${i}" data-f="minutes" placeholder="min" value="${esc(s.minutes)}" />
+            <button class="ghost" data-up="${i}" ${i === 0 ? "disabled" : ""} title="Move up">↑</button>
+            <button class="ghost" data-down="${i}" ${i === edit.steps.length - 1 ? "disabled" : ""} title="Move down">↓</button>
+            <button class="ghost danger" data-del="${i}" title="Remove step">✕</button>
+          </div>`).join("")}
+      </div>
+      <button class="ghost small" id="add">+ Add step</button>
+    </div>
+    <div class="error" id="error">${esc(edit.error)}</div>
+    <div class="run-buttons" style="justify-content:flex-start">
+      <button class="primary big" id="save">Save routine</button>
+      <button class="ghost big" id="cancel">Cancel</button>
+      ${edit.id ? `<button class="ghost danger big" id="delete" style="margin-left:auto">Delete</button>` : ""}
+    </div>`;
+
+  const sync = () => (edit.name = document.getElementById("name").value);
+  document.getElementById("name").oninput = (e) => (edit.name = e.target.value);
+
+  app.querySelectorAll("#steps input").forEach((inp) => {
+    inp.oninput = () => (edit.steps[+inp.dataset.i][inp.dataset.f] = inp.value);
+    inp.onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const i = +inp.dataset.i;
+        edit.steps.splice(i + 1, 0, { text: "", minutes: "" });
+        drawEdit(i + 1);
+      }
+    };
+  });
+  app.querySelectorAll("[data-up]").forEach((b) => (b.onclick = () => move(+b.dataset.up, -1)));
+  app.querySelectorAll("[data-down]").forEach((b) => (b.onclick = () => move(+b.dataset.down, 1)));
+  app.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => {
+    edit.steps.splice(+b.dataset.del, 1);
+    if (!edit.steps.length) edit.steps.push({ text: "", minutes: "" });
+    drawEdit();
+  }));
+  document.getElementById("add").onclick = () => { sync(); edit.steps.push({ text: "", minutes: "" }); drawEdit(edit.steps.length - 1); };
+  document.getElementById("save").onclick = saveEdit;
+  document.getElementById("cancel").onclick = showHome;
+  const del = document.getElementById("delete");
+  if (del) del.onclick = () => {
+    if (!confirm(`Delete “${edit.name || "this routine"}”?`)) return;
+    routines = routines.filter((r) => r.id !== edit.id);
+    save();
+    showHome();
+  };
+
+  if (focusLast !== undefined) {
+    const el = app.querySelector(`#steps input.text[data-i="${focusLast}"]`);
+    if (el) el.focus();
+  }
+}
+
+function move(i, dir) {
+  const j = i + dir;
+  [edit.steps[i], edit.steps[j]] = [edit.steps[j], edit.steps[i]];
+  drawEdit();
+}
+
+function saveEdit() {
+  const name = edit.name.trim();
+  const steps = edit.steps
+    .map((s) => ({ text: String(s.text).trim(), minutes: Math.max(0, Math.floor(Number(s.minutes) || 0)) }))
+    .filter((s) => s.text);
+  if (!name) { edit.error = "Give your routine a name."; drawEdit(); document.getElementById("name").focus(); return; }
+  if (!steps.length) { edit.error = "Add at least one step."; drawEdit(); return; }
+  if (edit.id) {
+    const r = routines.find((x) => x.id === edit.id);
+    r.name = name; r.steps = steps;
+  } else {
+    routines.push({ id: uid(), name, steps });
+  }
+  save();
+  showHome();
+}
+
+/* ---------- running a routine ---------- */
+function startRun(id) {
+  const routine = routines.find((r) => r.id === id);
+  if (!routine || !routine.steps.length) return;
+  run = { routine, i: 0, remaining: 0, running: false, last: 0, timer: null };
+  beginStep();
+}
+
+function stopTimer() {
+  if (run && run.timer) clearInterval(run.timer);
+  if (run) run.timer = null;
+}
+
+function beginStep() {
+  stopTimer();
+  const step = run.routine.steps[run.i];
+  run.remaining = step.minutes * 60 * 1000;
+  run.running = run.remaining > 0;
+  run.last = Date.now();
+  drawRun();
+  if (run.remaining > 0) run.timer = setInterval(tick, 250);
+}
+
+function fmt(ms) {
+  const s = Math.ceil(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function tick() {
+  const now = Date.now();
+  if (run.running) {
+    run.remaining -= now - run.last;
+    if (run.remaining <= 0) {
+      run.remaining = 0;
+      run.running = false;
+      beep();
+    }
+  }
+  run.last = now;
+  updateTimer();
+}
+
+function updateTimer() {
+  const t = document.getElementById("timer");
+  if (!t) return;
+  const up = run.remaining === 0;
+  t.textContent = up ? "Time's up!" : fmt(run.remaining);
+  t.classList.toggle("up", up);
+  const p = document.getElementById("pause");
+  if (p) { p.textContent = run.running ? "⏸ Pause" : "▶ Resume"; p.hidden = up; }
+}
+
+function drawRun() {
+  const steps = run.routine.steps;
+  const step = steps[run.i];
+  const last = run.i === steps.length - 1;
+  app.innerHTML = `
+    <div class="top">
+      <div><h1>${esc(run.routine.name)}</h1></div>
+      <button class="ghost" id="quit">Quit</button>
+    </div>
+    <div class="card run-step">
+      <div class="count">Step ${run.i + 1} of ${steps.length}</div>
+      <div class="bar"><div style="width:${(run.i / steps.length) * 100}%"></div></div>
+      <div class="what">${esc(step.text)}</div>
+      ${step.minutes ? `<div id="timer"></div>` : ""}
+      <div class="run-buttons">
+        ${step.minutes ? `<button class="ghost big" id="pause"></button>` : ""}
+        <button class="start big" id="next">${last ? "✔ Finish" : "Done → Next"}</button>
+      </div>
+      <div class="run-buttons">
+        <button class="ghost small" id="back" ${run.i === 0 ? "disabled" : ""}>← Back</button>
+        <button class="ghost small" id="skip" ${last ? "hidden" : ""}>Skip</button>
+      </div>
+    </div>
+    <div class="card">
+      <ol class="overview">
+        ${steps.map((s, i) => `<li class="${i < run.i ? "done" : i === run.i ? "current" : ""}"><span>${i < run.i ? "✔" : i + 1 + "."}</span><span>${esc(s.text)}${s.minutes ? ` · ${s.minutes} min` : ""}</span></li>`).join("")}
+      </ol>
+    </div>`;
+  document.getElementById("quit").onclick = () => { if (confirm("Stop this routine?")) showHome(); };
+  document.getElementById("next").onclick = next;
+  document.getElementById("skip").onclick = next;
+  document.getElementById("back").onclick = () => { run.i--; beginStep(); };
+  const p = document.getElementById("pause");
+  if (p) p.onclick = () => { run.running = !run.running; run.last = Date.now(); updateTimer(); };
+  updateTimer();
+}
+
+function next() {
+  if (run.i >= run.routine.steps.length - 1) return showDone();
+  run.i++;
+  beginStep();
+}
+
+function showDone() {
+  stopTimer();
+  const r = run.routine;
+  app.innerHTML = `
+    <div class="card run-step">
+      <div class="celebrate">🎉</div>
+      <div class="what">${esc(r.name)} complete!</div>
+      <div class="muted">Nice work – you finished all ${r.steps.length} step${r.steps.length === 1 ? "" : "s"}.</div>
+      <div class="run-buttons">
+        <button class="start big" id="again">↻ Do it again</button>
+        <button class="ghost big" id="home">Back to routines</button>
+      </div>
+    </div>`;
+  document.getElementById("again").onclick = () => startRun(r.id);
+  document.getElementById("home").onclick = showHome;
+}
+
+/* A short beep when a timer ends */
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    osc.frequency.value = 880;
+    osc.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.4);
+  } catch (e) {}
+}
+
+showHome();
+</script>
+</body>
+</html>
